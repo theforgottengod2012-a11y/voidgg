@@ -1,6 +1,6 @@
 const { PermissionFlagsBits } = require('discord.js');
-const { getConfig } = require('../utils/config');
-const { embed, failure } = require('../utils/embeds');
+const { getConfig, logAction } = require('../utils/config');
+const { embed, success, failure } = require('../utils/embeds');
 
 const CORE_COMMANDS = new Set([
   'modstats',
@@ -30,8 +30,60 @@ function canManage(ctx) {
   );
 }
 
+async function handleManagerRoles(ctx) {
+  if (!ctx.guild) return false;
+  if (!canManage(ctx)) {
+    return reply(ctx, { embeds: [failure('Only members with Manage Server or Administrator permission can change manager roles.')] });
+  }
+
+  const action = ctx.interaction
+    ? ctx.interaction.options.getSubcommand()
+    : (ctx.args.shift() || 'list').toLowerCase();
+  const config = await getConfig(ctx.guild.id);
+  if (action === 'list') {
+    const roles = config.managerRoleIds.map(id => ctx.guild.roles.cache.get(id)).filter(Boolean);
+    const description = roles.length
+      ? roles.map(role => `• <@&${role.id}>`).join('\n')
+      : 'No manager roles configured. Server administrators can add one with `/managerroles add` or `$managerroles add @role`.';
+    return reply(ctx, { embeds: [embed('VOID manager roles', description)] });
+  }
+
+  if (!['add', 'remove'].includes(action)) {
+    return reply(ctx, { embeds: [failure('Use `/managerroles list`, `/managerroles add @role`, or `/managerroles remove @role` (prefix: `$managerroles ...`).')] });
+  }
+
+  let role;
+  if (ctx.interaction) {
+    role = ctx.interaction.options.getRole('role');
+  } else {
+    const roleId = (ctx.args.shift() || '').replace(/[<@&>]/g, '');
+    role = ctx.guild.roles.cache.get(roleId) || null;
+  }
+  if (!role || role.id === ctx.guild.id || role.managed) {
+    return reply(ctx, { embeds: [failure('Choose a valid, non-managed server role.')] });
+  }
+
+  const isConfigured = config.managerRoleIds.includes(role.id);
+  if (action === 'add' && isConfigured) {
+    return reply(ctx, { embeds: [failure(`${role.name} is already a manager role.`)] });
+  }
+  if (action === 'remove' && !isConfigured) {
+    return reply(ctx, { embeds: [failure(`${role.name} is not currently a manager role.`)] });
+  }
+
+  config.managerRoleIds = action === 'add'
+    ? [...config.managerRoleIds, role.id]
+    : config.managerRoleIds.filter(id => id !== role.id);
+  await config.save();
+  await logAction(ctx.guild, ctx.user.id, null, `managerroles.${action}`, { roleId: role.id });
+  return reply(ctx, {
+    embeds: [success('Manager roles updated', `${action === 'add' ? 'Added' : 'Removed'} <@&${role.id>} ${action === 'add' ? 'as a manager role' : 'from manager roles'}.`)]
+  });
+}
+
 async function handleFeature(ctx, name) {
   if (!ctx.guild) return false;
+  if (name === 'managerroles') return handleManagerRoles(ctx);
 
   // These commands have dedicated handlers in src/index.js. Let them run there;
   // swallowing them here makes valid commands look like successful deployments
@@ -55,6 +107,7 @@ async function handleFeature(ctx, name) {
       '`$modstats defaulttimezone <IANA>`',
       '`$modstats audit #channel` · `$modstats permissions add/remove @role`',
       '`$modstats restrict on|off`',
+      '`$managerroles list|add|remove @role` — configure VOID manager access (Manage Server)',
       '',
       '**TIMEZONES**',
       '`$tz` — show your timezone and local time',
