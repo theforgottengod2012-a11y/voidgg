@@ -35,6 +35,7 @@ const voiceSessionSchema = new mongoose.Schema({
   guildId: { type: String, required: true }, userId: { type: String, required: true },
   channelId: { type: String, required: true }, timezone: { type: String, required: true },
   cursorAt: { type: Date, required: true }, active: { type: Boolean, default: true },
+  creditRemainderMs: { type: Number, default: 0, min: 0, max: 59999 },
 }, { timestamps: true });
 voiceSessionSchema.index({ guildId: 1, userId: 1, active: 1 });
 
@@ -45,10 +46,10 @@ const auditSchema = new mongoose.Schema({
 auditSchema.index({ guildId: 1, createdAt: -1 });
 
 module.exports = {
-  GuildConfig: mongoose.model('GuildConfig', configSchema),
-  UserTimezone: mongoose.model('UserTimezone', timezoneSchema),
-  DailyActivity: mongoose.model('DailyActivity', dailySchema),
-  SeenMessage: mongoose.model('SeenMessage', seenMessageSchema),
-  VoiceSession: mongoose.model('VoiceSession', voiceSessionSchema),
-  AuditLog: mongoose.model('AuditLog', auditSchema),
+  GuildConfig: mongoose.models.GuildConfig || mongoose.model('GuildConfig', configSchema),
+  UserTimezone: mongoose.models.UserTimezone || mongoose.model('UserTimezone', timezoneSchema),
+  DailyActivity: mongoose.models.DailyActivity || mongoose.model('DailyActivity', dailySchema),
+  SeenMessage: mongoose.models.SeenMessage || mongoose.model('SeenMessage', seenMessageSchema),
+  VoiceSession: mongoose.models.VoiceSession || mongoose.model('VoiceSession', voiceSessionSchema),
+  AuditLog: mongoose.models.AuditLog || mongoose.model('AuditLog', auditSchema),
 };
