@@ -1,5 +1,17 @@
-test('voice remainder is carried between heartbeat intervals', () => {
-  const eligibleMs = 45000 + 45000;
-  assert.equal(Math.floor(eligibleMs / 60000), 1);
-  assert.equal(eligibleMs % 60000, 30000);
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { splitVoiceMilliseconds } = require('../src/services/tracking');
+
+test('voice accounting carries milliseconds between heartbeat intervals', () => {
+  const first = splitVoiceMilliseconds(45000, 0);
+  assert.equal(first.minutes, 0);
+  assert.equal(first.remainderMs, 45000);
+  const second = splitVoiceMilliseconds(45000, first.remainderMs);
+  assert.equal(second.minutes, 1);
+  assert.equal(second.remainderMs, 30000);
+});
+
+test('voice accounting does not credit negative or invalid intervals', () => {
+  assert.deepEqual(splitVoiceMilliseconds(-500, 0), { minutes: 0, remainderMs: 0 });
+  assert.deepEqual(splitVoiceMilliseconds(NaN, NaN), { minutes: 0, remainderMs: 0 });
 });

@@ -3,6 +3,11 @@ const { getTimezone, localDate } = require('../utils/time');
 const { getConfig } = require('../utils/config');
 const { DateTime } = require('luxon');
 
+function splitVoiceMilliseconds(elapsedMs, remainderMs = 0) {
+  const total = Math.max(0, elapsedMs) + Math.max(0, remainderMs);
+  return { minutes: Math.floor(total / 60000), remainderMs: total % 60000 };
+}
+
 async function addActivity(guildId, userId, date, timezone, field, amount = 1) {
   await DailyActivity.findOneAndUpdate(
     { guildId, userId, localDate: date },
@@ -17,9 +22,8 @@ async function onMessage(message) {
   if (!config.messageChannels.includes(message.channelId)) return;
   const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member || !config.staffRoleIds.some(id => member.roles.cache.has(id))) return;
-  try {
-    await SeenMessage.create({ messageId: message.id });
-  } catch (error) { if (error.code === 11000) return; throw error; }
+  try { await SeenMessage.create({ messageId: message.id }); }
+  catch (error) { if (error.code === 11000) return; throw error; }
   const timezone = await getTimezone(message.guild.id, message.author.id, config);
   await addActivity(message.guild.id, message.author.id, localDate(message.createdAt, timezone), timezone, 'messages', 1);
 }
@@ -28,28 +32,21 @@ async function creditInterval(session, endAt) {
   const zone = session.timezone;
   let cursor = DateTime.fromJSDate(session.cursorAt, { zone: 'utc' });
   const end = DateTime.fromJSDate(endAt, { zone: 'utc' });
+  let remainder = Number(session.creditRemainderMs) || 0;
 
   while (cursor < end) {
     const nextMidnight = cursor.setZone(zone).plus({ days: 1 }).startOf('day').toUTC();
     const segmentEnd = nextMidnight < end ? nextMidnight : end;
     const elapsedMs = Math.max(0, segmentEnd.diff(cursor, 'milliseconds').milliseconds);
-    const eligibleMs = elapsedMs + (Number(session.creditRemainderMs) || 0);
-    const minutes = Math.floor(eligibleMs / 60000);
-    session.creditRemainderMs = eligibleMs % 60000;
-
-    if (minutes > 0) {
-      await addActivity(
-        session.guildId,
-        session.userId,
-        localDate(cursor.toJSDate(), zone),
-        zone,
-        'voiceMinutes',
-        minutes,
-      );
+    const split = splitVoiceMilliseconds(elapsedMs, remainder);
+    remainder = split.remainderMs;
+    if (split.minutes > 0) {
+      await addActivity(session.guildId, session.userId, localDate(cursor.toJSDate(), zone), zone, 'voiceMinutes', split.minutes);
     }
     cursor = segmentEnd;
   }
 
+  session.creditRemainderMs = remainder;
   session.cursorAt = endAt;
   await session.save();
 }
@@ -79,10 +76,10 @@ async function heartbeat(client) {
   const now = new Date();
   for (const session of sessions) {
     const guild = client.guilds.cache.get(session.guildId);
-    const member = guild && guild.members.cache.get(session.userId) || guild && await guild.members.fetch(session.userId).catch(() => null);
+    const member = guild && (guild.members.cache.get(session.userId) || await guild.members.fetch(session.userId).catch(() => null));
     const config = guild && await getConfig(guild.id);
     const stillEligible = member && config?.staffRoleIds.some(id => member.roles.cache.has(id)) && member.voice.channelId === session.channelId && config.voiceChannels.includes(session.channelId) && session.channelId !== config.afkChannelId;
-    if (!stillEligible) { await creditInterval(session, session.cursorAt); session.active = false; await session.save(); continue; }
+    if (!stillEligible) { await creditInterval(session, new Date()); session.active = false; await session.save(); continue; }
     const cutoff = new Date(Math.min(now.getTime(), session.cursorAt.getTime() + 60_000));
     if (cutoff > session.cursorAt) await creditInterval(session, cutoff);
   }
@@ -101,4 +98,4 @@ async function recoverSessions(client) {
   }
 }
 
-module.exports = { onMessage, onVoiceState, heartbeat, recoverSessions, addActivity, creditInterval };
+module.exports = { onMessage, onVoiceState, heartbeat, recoverSessions, addActivity, creditInterval, splitVoiceMilliseconds };

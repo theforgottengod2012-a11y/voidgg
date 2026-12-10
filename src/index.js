@@ -14,11 +14,22 @@ const REQUIRED_ENV = ['BOT_TOKEN', 'CLIENT_ID', 'MONGODB_URI'];
 const missing = REQUIRED_ENV.filter(name => !process.env[name]?.trim());
 if (missing.length) {
   console.error(`[startup] Missing required environment variable(s): ${missing.join(', ')}.`);
-  console.error('[startup] Set them in Railway Service → Variables or your local environment. Values are never logged.');
+  console.error('[startup] Set them in your bot-host variables or local environment. Values are never logged.');
   process.exit(1);
 }
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates], partials: [Partials.Channel] });
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildVoiceStates,
+  ],
+  partials: [Partials.Channel],
+});
 client.pending = new Map();
+
 async function dispatch(ctx, name) {
   try {
     if (name === 'staffroster') return await handleRoster(ctx);
@@ -37,16 +48,18 @@ async function dispatch(ctx, name) {
     const payload = { embeds: [require('./utils/embeds').failure('The request could not be completed. Check the configuration and try again.')] };
     if (ctx.interaction) {
       if (ctx.interaction.deferred || ctx.interaction.replied) await ctx.interaction.editReply(payload).catch(() => {});
-      else await ctx.interaction.reply({ ...payload, ephemeral: true }).catch(() => {});
+      else await ctx.interaction.reply({ ...payload, flags: 64 }).catch(() => {});
     } else await ctx.message.reply(payload).catch(() => {});
   }
 }
+
 client.once(Events.ClientReady, async ready => {
   console.log(`[client] Online as ${ready.user.tag}`);
   await recoverSessions(client);
   setInterval(() => heartbeat(client).catch(error => console.error('[tracking] heartbeat:', error.message)), 60_000).unref();
   setInterval(() => runScheduledTasks(client).catch(error => console.error('[scheduler] task:', error.message)), 60_000).unref();
 });
+
 client.on(Events.MessageCreate, message => {
   if (message.author.bot || !message.guild) return;
   onMessage(message).catch(error => console.error('[tracking] message:', error.message));
@@ -56,7 +69,9 @@ client.on(Events.MessageCreate, message => {
   const ctx = { client, guild: message.guild, member: message.member, user: message.author, message, args: parsed.args, interaction: null };
   void dispatch(ctx, parsed.name);
 });
+
 client.on(Events.VoiceStateUpdate, (oldState, newState) => onVoiceState(oldState, newState).catch(error => console.error('[tracking] voice state:', error.message)));
+
 client.on(Events.InteractionCreate, async interaction => {
   if (interaction.isButton() && interaction.customId.startsWith('leaderboard:')) return handleLeaderboardButton(interaction);
   if (interaction.isModalSubmit() && interaction.customId.startsWith('leaderboard-modal:')) return handleLeaderboardModal(interaction);
@@ -67,8 +82,10 @@ client.on(Events.InteractionCreate, async interaction => {
   const ctx = { client, guild: interaction.guild, member: interaction.member, user: interaction.user, interaction, args: [] };
   await dispatch(ctx, interaction.commandName);
 });
+
 client.on(Events.Error, error => console.error('[client] Discord client error:', error.message));
 process.on('unhandledRejection', error => console.error('[process] Unhandled rejection:', error?.message || 'Unknown rejection'));
+
 (async () => {
   try { await connectDatabase(process.env.MONGODB_URI); }
   catch (error) {
@@ -77,4 +94,7 @@ process.on('unhandledRejection', error => console.error('[process] Unhandled rej
     process.exit(1);
   }
   await client.login(process.env.BOT_TOKEN);
-})().catch(error => { console.error('[startup] Discord login failed. Verify BOT_TOKEN and application configuration.'); console.error(error?.message || 'Login error'); process.exit(1); });
+})().catch(error => {
+  console.error('[startup] Discord login failed. Verify BOT_TOKEN and application configuration.');
+  console.error(error?.message || 'Login error');
+});

@@ -13,24 +13,26 @@ const configSchema = new mongoose.Schema({
   managerRoleIds: { type: [String], default: [] },
   auditChannelId: { type: String, default: null },
   restrictStats: { type: Boolean, default: false },
+  auditRetentionDays: { type: Number, default: 180, min: 30, max: 3650 },
+  activityRetentionDays: { type: Number, default: 365, min: 30, max: 3650 },
 }, { timestamps: true });
 
-const timezoneSchema = new mongoose.Schema({
-  guildId: { type: String, required: true }, userId: { type: String, required: true },
-  timezone: { type: String, required: true },
-}, { timestamps: true });
+const timezoneSchema = new mongoose.Schema({ guildId: String, userId: String, timezone: String }, { timestamps: true });
 timezoneSchema.index({ guildId: 1, userId: 1 }, { unique: true });
 
 const dailySchema = new mongoose.Schema({
   guildId: { type: String, required: true }, userId: { type: String, required: true },
   localDate: { type: String, required: true }, timezone: { type: String, required: true },
-  messages: { type: Number, default: 0 }, voiceMinutes: { type: Number, default: 0 },
-  resetAt: { type: Date, default: null },
+  messages: { type: Number, default: 0 }, voiceMinutes: { type: Number, default: 0 }, resetAt: { type: Date, default: null },
 }, { timestamps: true });
 dailySchema.index({ guildId: 1, userId: 1, localDate: 1 }, { unique: true });
 dailySchema.index({ guildId: 1, localDate: 1 });
 
-const seenMessageSchema = new mongoose.Schema({ messageId: { type: String, required: true, unique: true }, createdAt: { type: Date, expires: 1209600, default: Date.now } });
+const seenMessageSchema = new mongoose.Schema({
+  messageId: { type: String, required: true, unique: true },
+  createdAt: { type: Date, expires: 1209600, default: Date.now },
+});
+
 const voiceSessionSchema = new mongoose.Schema({
   guildId: { type: String, required: true }, userId: { type: String, required: true },
   channelId: { type: String, required: true }, timezone: { type: String, required: true },
